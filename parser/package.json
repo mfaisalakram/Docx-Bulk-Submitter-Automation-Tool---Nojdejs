@@ -1,0 +1,13 @@
+{
+  "name": "paklaw-parser",
+  "version": "1.0.0",
+  "description": "Parses Pakistani legal case .docx files into a submission queue",
+  "main": "parse.js",
+  "scripts": {
+    "start": "node parse.js"
+  },
+  "dependencies": {
+    "mammoth": "^1.7.0",
+    "uuid": "^9.0.0"
+  }
+}

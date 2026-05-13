@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pak Law Auto-Submitter</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>Pak Law Auto-Submitter</h1>
+
+    <!-- Queue loader -->
+    <section class="section" id="loadSection">
+      <label class="btn btn-secondary file-label" for="queueFile">
+        Load queue.json
+      </label>
+      <input type="file" id="queueFile" accept=".json" />
+      <div id="loadStatus" class="load-status"></div>
+    </section>
+
+    <!-- Stats -->
+    <section class="section stats-grid" id="statsSection">
+      <div class="stat">
+        <span class="stat-label">Queue</span>
+        <span class="stat-value" id="statTotal">—</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Done</span>
+        <span class="stat-value success" id="statDone">—</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Failed</span>
+        <span class="stat-value danger" id="statFailed">—</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Now</span>
+        <span class="stat-value" id="statNow">—</span>
+      </div>
+    </section>
+
+    <!-- Current case preview -->
+    <div class="current-case" id="currentCase"></div>
+
+    <!-- Progress bar -->
+    <div class="progress-bar-wrap" id="progressWrap" style="display:none">
+      <div class="progress-bar" id="progressBar"></div>
+    </div>
+
+    <!-- Time info -->
+    <div class="time-info" id="timeInfo"></div>
+
+    <!-- Session expired warning -->
+    <div class="alert alert-danger" id="sessionAlert" style="display:none">
+      Session expired — please log in again, then click Resume.
+    </div>
+
+    <!-- Delay setting -->
+    <section class="section delay-row">
+      <label for="delayInput">Delay (ms)</label>
+      <input type="number" id="delayInput" value="1500" min="500" max="10000" step="100" />
+    </section>
+
+    <!-- Action buttons -->
+    <section class="section btn-row">
+      <button class="btn btn-primary" id="btnStart" disabled>Start</button>
+      <button class="btn btn-warning" id="btnPause" disabled>Pause</button>
+      <button class="btn btn-danger"  id="btnReset" disabled>Reset</button>
+    </section>
+
+    <section class="section btn-row">
+      <button class="btn btn-secondary" id="btnViewFailed" disabled>View Failed</button>
+    </section>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
