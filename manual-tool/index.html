@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pak Law Case Splitter</title>
+  <!-- mammoth.js (browser build) — converts .docx → HTML client-side -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:           #f3f4f6;
+      --card:         #ffffff;
+      --border:       #e5e7eb;
+      --border-done:  #4ade80;
+      --text:         #111827;
+      --muted:        #6b7280;
+      --blue:         #2563eb;
+      --blue-h:       #1d4ed8;
+      --blue-light:   #bfdbfe;
+      --green-bg:     #f0fdf4;
+      --preview-bg:   #f9fafb;
+      --shadow:       0 1px 3px rgba(0,0,0,.10), 0 1px 2px rgba(0,0,0,.06);
+      --max:          1100px;
+      --header-h:     0px; /* set by JS after first render */
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* ── Loading overlay ─────────────────────────────────────────────── */
+    #overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.45);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 9000;
+    }
+    #overlay.hidden { display: none; }
+    .spinner-box {
+      background: #fff;
+      border-radius: 12px;
+      padding: 36px 52px;
+      text-align: center;
+      box-shadow: 0 25px 60px rgba(0,0,0,.3);
+    }
+    .spinner-box p.big { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+    .spinner-box p.sub { font-size: 13px; color: var(--muted); }
+    .spinner {
+      width: 46px; height: 46px;
+      border: 5px solid #e5e7eb;
+      border-top-color: var(--blue);
+      border-radius: 50%;
+      animation: spin .75s linear infinite;
+      margin: 0 auto 16px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Sticky header ───────────────────────────────────────────────── */
+    #stickyHeader {
+      position: sticky; top: 0; z-index: 100;
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+    .hdr-inner {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 10px 16px;
+    }
+    .hdr-row {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .hdr-row + .hdr-row { margin-top: 8px; }
+
+    h1 { font-size: 17px; font-weight: 700; color: #1e3a5f; white-space: nowrap; }
+
+    /* file button */
+    .btn-file {
+      display: inline-flex; align-items: center; gap: 7px;
+      background: var(--blue); color: #fff;
+      border-radius: 6px; padding: 6px 14px;
+      cursor: pointer; font-size: 13px; font-weight: 600;
+      transition: background .15s; user-select: none;
+      white-space: nowrap;
+    }
+    .btn-file:hover { background: var(--blue-h); }
+    .btn-file input { display: none; }
+
+    #fileStatus {
+      font-size: 13px; color: var(--muted); flex: 1;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #fileStatus.ok  { color: #166534; font-weight: 500; }
+    #fileStatus.err { color: #991b1b; }
+
+    /* pagination */
+    .pager { display: flex; align-items: center; gap: 7px; }
+    .btn-pg {
+      background: #fff; border: 1px solid var(--border); color: var(--text);
+      border-radius: 5px; padding: 4px 11px; font-size: 13px; cursor: pointer;
+      transition: background .12s; white-space: nowrap;
+    }
+    .btn-pg:hover:not(:disabled) { background: var(--bg); }
+    .btn-pg:disabled { opacity: .4; cursor: not-allowed; }
+    .page-indicator {
+      font-size: 13px; font-weight: 500;
+      min-width: 110px; text-align: center; white-space: nowrap;
+    }
+
+    /* jump */
+    .jump-area { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+    .jump-area input {
+      width: 72px; border: 1px solid var(--border); border-radius: 5px;
+      padding: 4px 8px; font-size: 13px;
+    }
+    .btn-jump {
+      background: #fff; border: 1px solid var(--border); border-radius: 5px;
+      padding: 4px 10px; font-size: 13px; cursor: pointer;
+    }
+    .btn-jump:hover { background: var(--bg); }
+
+    /* progress + reset */
+    .progress-area { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-wrap: nowrap; }
+    #progressText { font-size: 13px; color: #166534; font-weight: 500; white-space: nowrap; }
+    .btn-reset {
+      background: #fff; border: 1px solid var(--border); border-radius: 5px;
+      padding: 4px 10px; font-size: 12px; cursor: pointer; color: var(--muted);
+      white-space: nowrap;
+    }
+    .btn-reset:hover { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+
+    /* ── Message area ────────────────────────────────────────────────── */
+    #msgArea {
+      max-width: var(--max);
+      margin: 10px auto 0;
+      padding: 0 16px;
+    }
+    .alert {
+      border-radius: 6px; padding: 9px 14px; font-size: 13px; margin-bottom: 8px;
+    }
+    .alert-warn { background: #fefce8; border: 1px solid #fde047; color: #713f12; }
+    .alert-err  { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; }
+
+    /* ── Main ────────────────────────────────────────────────────────── */
+    #main {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 16px;
+    }
+
+    /* Empty state */
+    #emptyState {
+      text-align: center; color: var(--muted);
+      padding: 80px 20px; font-size: 15px;
+    }
+    #emptyState svg { display: block; margin: 0 auto 14px; opacity: .3; }
+
+    /* ── Case card ───────────────────────────────────────────────────── */
+    .case-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+      padding: 16px;
+      transition: border-color .3s, box-shadow .3s;
+    }
+    .case-card.both-copied {
+      border: 2px solid var(--border-done);
+      background: var(--green-bg);
+    }
+    /* yellow flash when jumped to */
+    @keyframes card-flash {
+      0%   { background: #fef9c3; box-shadow: 0 0 0 3px #fde047; }
+      100% { background: var(--card); box-shadow: var(--shadow); }
+    }
+    .case-card.highlight { animation: card-flash 1.1s ease-out forwards; }
+    .case-card.both-copied.highlight { animation: card-flash 1.1s ease-out forwards; }
+
+    /* card header */
+    .card-hdr {
+      display: flex; align-items: baseline; gap: 10px;
+      margin-bottom: 12px; padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .case-num { font-weight: 700; font-size: 14px; color: #1e3a5f; white-space: nowrap; }
+    .first-line {
+      font-size: 13px; color: var(--muted); flex: 1;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .warn-icon {
+      font-size: 15px; cursor: help; flex-shrink: 0;
+    }
+
+    /* detail section */
+    .detail-sec { margin-top: 14px; }
+    .detail-hdr {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .detail-lbl { font-weight: 600; font-size: 13px; }
+
+    /* copy button */
+    .btn-copy {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--blue); color: #fff;
+      border: none; border-radius: 5px;
+      padding: 5px 13px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: background .15s; white-space: nowrap;
+    }
+    .btn-copy:hover { background: var(--blue-h); }
+    .btn-copy.flashing { background: #84cc16; color: #1a2e05; }
+    .btn-copy.copied   { background: var(--blue-light); color: #1e40af; }
+
+    /* preview box: render the HTML, don't show source */
+    .preview-box {
+      background: var(--preview-bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 10px 14px;
+      max-height: 250px;
+      overflow-y: auto;
+      font-size: 13px;
+      line-height: 1.65;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+    }
+    .preview-box p { margin: 0 0 5px; }
+    .preview-box p:last-child { margin-bottom: 0; }
+    .preview-box strong, .preview-box b { font-weight: 700; }
+    .preview-box em, .preview-box i    { font-style: italic; }
+    .preview-box u                     { text-decoration: underline; }
+    .preview-empty { color: var(--muted); font-style: italic; }
+
+    /* ── Bottom pagination ───────────────────────────────────────────── */
+    .pager-bottom {
+      display: flex; align-items: center; justify-content: center;
+      gap: 12px; padding: 14px 0 4px;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Loading overlay ──────────────────────────────────────────────────── -->
+<div id="overlay" class="hidden">
+  <div class="spinner-box">
+    <div class="spinner"></div>
+    <p class="big">Processing…</p>
+    <p class="sub" id="overlayMsg">Reading file…</p>
+  </div>
+</div>
+
+<!-- ── Sticky header ────────────────────────────────────────────────────── -->
+<header id="stickyHeader">
+  <div class="hdr-inner">
+
+    <!-- Row 1: title + file picker + status -->
+    <div class="hdr-row">
+      <h1>Pak Law Case Splitter</h1>
+      <label class="btn-file">
+        📂 Choose .docx file
+        <input type="file" id="fileInput" accept=".docx" />
+      </label>
+      <span id="fileStatus">No file loaded</span>
+    </div>
+
+    <!-- Row 2: controls (hidden until a file is loaded) -->
+    <div class="hdr-row" id="controlsRow" style="display:none">
+      <div class="pager">
+        <button class="btn-pg" id="btnPrev">« Prev</button>
+        <span class="page-indicator" id="pageLabel">Page 1 of 1</span>
+        <button class="btn-pg" id="btnNext">Next »</button>
+      </div>
+
+      <div class="jump-area">
+        <label for="jumpInput">Go to case&nbsp;#</label>
+        <input type="number" id="jumpInput" min="1" />
+        <button class="btn-jump" id="btnJump">Go</button>
+      </div>
+
+      <div class="progress-area">
+        <span id="progressText">✓ Copied: 0 cases (Detail 1: 0, Detail 2: 0)</span>
+        <button class="btn-reset" id="btnReset">Reset copied marks</button>
+      </div>
+    </div>
+
+  </div>
+</header>
+
+<!-- ── Alert messages ───────────────────────────────────────────────────── -->
+<div id="msgArea"></div>
+
+<!-- ── Main content ─────────────────────────────────────────────────────── -->
+<main id="main">
+
+  <!-- Empty state shown before any file is loaded -->
+  <div id="emptyState">
+    <svg width="64" height="64" viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0
+               012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1
+               0 01.293.707V19a2 2 0 01-2 2z"/>
+    </svg>
+    <p>Upload a .docx file to get started</p>
+    <p style="font-size:13px;margin-top:6px">Cases separated by ";" will be split into individual cards</p>
+  </div>
+
+  <div id="cards"></div>
+
+  <!-- Bottom pagination (mirrors top) -->
+  <div class="pager-bottom" id="pagerBottom" style="display:none">
+    <button class="btn-pg" id="btnPrev2">« Prev</button>
+    <span class="page-indicator" id="pageLabel2">Page 1 of 1</span>
+    <button class="btn-pg" id="btnNext2">Next »</button>
+  </div>
+
+</main>
+
+<script>
+'use strict';
+
+// ── Constants ──────────────────────────────────────────────────────────────
+const PER_PAGE      = 50;
+const MIN_LEN       = 50;   // min plain-text chars to count as a real case
+
+// ── State ──────────────────────────────────────────────────────────────────
+let allCases     = [];  // array of { index, firstLine, detail1, detail2, hasWarning }
+let copiedState  = {};  // { caseIndex: { d1: bool, d2: bool } }
+let currentPage  = 1;
+let totalPages   = 1;
+
+// ── DOM refs ───────────────────────────────────────────────────────────────
+const fileInput   = document.getElementById('fileInput');
+const fileStatus  = document.getElementById('fileStatus');
+const controlsRow = document.getElementById('controlsRow');
+const msgArea     = document.getElementById('msgArea');
+const emptyState  = document.getElementById('emptyState');
+const cards       = document.getElementById('cards');
+const pagerBottom = document.getElementById('pagerBottom');
+const pageLabel   = document.getElementById('pageLabel');
+const pageLabel2  = document.getElementById('pageLabel2');
+const btnPrev     = document.getElementById('btnPrev');
+const btnNext     = document.getElementById('btnNext');
+const btnPrev2    = document.getElementById('btnPrev2');
+const btnNext2    = document.getElementById('btnNext2');
+const jumpInput   = document.getElementById('jumpInput');
+const btnJump     = document.getElementById('btnJump');
+const progressText= document.getElementById('progressText');
+const btnReset    = document.getElementById('btnReset');
+const overlay     = document.getElementById('overlay');
+const overlayMsg  = document.getElementById('overlayMsg');
+
+// ── File loading ───────────────────────────────────────────────────────────
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  fileInput.value = '';           // allow re-uploading the same file
+  if (!file) return;
+
+  if (!file.name.toLowerCase().endsWith('.docx')) {
+    clearMsgs();
+    showMsg('err', `"${file.name}" is not a .docx file. Please choose a Word document.`);
+    return;
+  }
+
+  clearMsgs();
+  showOverlay('Reading file…');
+
+  try {
+    const buf = await file.arrayBuffer();
+    setOverlay('Converting to HTML…');
+
+    // mammoth.browser exposes mammoth.convertToHtml({ arrayBuffer })
+    const result = await mammoth.convertToHtml({ arrayBuffer: buf });
+
+    setOverlay('Splitting into cases…');
+    await tick(); // let browser repaint the overlay message
+
+    const parsed = parseDocument(result.value);
+
+    // Mammoth formatting warnings
+    const warns = (result.messages || []).filter(m => m.type === 'warning');
+    if (warns.length) {
+      showMsg('warn',
+        `${warns.length} minor formatting warning(s) from mammoth — content is still fully extracted.`
+      );
+    }
+
+    // No separator warning
+    if (parsed.length === 1 && !result.value.includes(';')) {
+      showMsg('warn',
+        'No ";" separator found in this document. Showing the entire document as a single case.'
+      );
+    }
+
+    if (parsed.length === 0) {
+      showMsg('err', 'No cases found. The file may be empty or contain only very short text chunks.');
+      fileStatus.textContent = `${file.name} — 0 cases`;
+      fileStatus.className = 'err';
+      hideOverlay();
+      return;
+    }
+
+    allCases    = parsed;
+    copiedState = {};
+    currentPage = 1;
+    totalPages  = Math.ceil(allCases.length / PER_PAGE);
+
+    fileStatus.textContent = `${file.name} — ${allCases.length} cases found`;
+    fileStatus.className   = 'ok';
+    jumpInput.max          = allCases.length;
+
+    emptyState.style.display = 'none';
+    controlsRow.style.display = '';
+    pagerBottom.style.display = '';
+
+    renderPage(1, true);
+    updateProgress();
+
+  } catch (err) {
+    showMsg('err', `Failed to process file: ${err.message}`);
+    fileStatus.textContent = 'Error — could not load file';
+    fileStatus.className   = 'err';
+    console.error(err);
+  }
+
+  hideOverlay();
+});
+
+// ── Parsing (mirrors parser/parse.js logic exactly) ───────────────────────
+
+/**
+ * Strip HTML tags from a string and return plain text.
+ * In the browser we can use a detached div for accuracy
+ * (handles entities like &amp; automatically).
+ */
+function stripHtml(html) {
+  const d = document.createElement('div');
+  d.innerHTML = html;
+  return d.textContent.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * True if the text looks like a Pakistani legal citation header.
+ * Mirrors the regex set in parser/parse.js, adjusted for browser:
+ * - no \b trailing after year so compact "1983CLC317" still matches
+ * - broadened year range to 18xx for OCR artefacts
+ */
+function isCitationHeader(text) {
+  const t = text.trim();
+  if (!t || t.length > 200) return false;
+
+  // Check for a year (possibly OCR-split like "193 3")
+  const hasYear = /\b(18|19|20)\d{2}/.test(t) || /\b19\d\s+\d/.test(t);
+  if (!hasYear) return false;
+
+  return (
+    /P\.?\s*L\.?\s*D\.?/i.test(t)          ||  // PLD
+    /C\.?\s*L\.?\s*C\.?/i.test(t)          ||  // CLC
+    /S\.?\s*C\.?\s*M\.?\s*R\.?/i.test(t)   ||  // SCMR
+    /P\.?\s*Cr\.?\s*L\.?\s*J\.?/i.test(t)  ||  // PCrLJ
+    /M\.?\s*L\.?\s*D\.?/i.test(t)          ||  // MLD
+    /Y\.?\s*L\.?\s*R\.?/i.test(t)          ||  // YLR
+    /P\.?\s*T\.?\s*D\.?/i.test(t)          ||  // PTD
+    /A\.?\s*I\.?\s*R\.?/i.test(t)          ||  // AIR
+    /\bKLR\b/i.test(t)                     ||
+    /\b(18|19|20)\d{2}\s*[A-Z]{2,}/.test(t)    // fallback compact form
+  );
+}
+
+/**
+ * True if the text is a standalone court/location bracket like:
+ *   [Karachi]  [Lahore]  [Azad J & K]  [Baghdad-ul-jadid]  (Lahore)  [SC(AJ&K)]
+ * Must be the whole line — no trailing page numbers.
+ */
+function isLocationBracket(text) {
+  const t = text.trim();
+  if (!t || t.length > 60) return false;
+  // Leading space inside bracket handled by \s? (OCR artefact: "[ Azad J & K]")
+  return /^[\[\(]\s?[A-Za-z][A-Za-z0-9\s\-\.&\(\)]*[\]\)]\s*$/.test(t);
+}
+
+/**
+ * Convert mammoth HTML output into an array of case objects.
+ * Uses the browser's DOMParser so we work with real DOM nodes,
+ * making the splitting/detection more robust than pure regex.
+ */
+function parseDocument(html) {
+  // Parse the full HTML into a real DOM tree
+  const doc  = new DOMParser().parseFromString('<div id="r">' + html + '</div>', 'text/html');
+  const root = doc.getElementById('r');
+  const children = Array.from(root.children);
+
+  // ── Step 1: group children into case chunks, split at <p>;</p> ──────────
+  const chunks = [];
+  let current  = [];
+
+  for (const child of children) {
+    // textContent strips all tags; strip whitespace/NBSP to detect ";" separator
+    const bare = child.textContent.replace(/[\s ​]/g, '');
+    if (bare === ';') {
+      chunks.push(current);
+      current = [];
+    } else {
+      current.push(child);
+    }
+  }
+  if (current.length > 0) chunks.push(current);
+
+  // ── Step 2: build case objects ───────────────────────────────────────────
+  const cases = [];
+  let idx = 0;
+
+  for (const nodes of chunks) {
+    const plainText = nodes.map(n => n.textContent).join(' ').trim();
+    if (plainText.length < MIN_LEN) continue;  // skip empty / garbage chunks
+
+    idx++;
+    const detail1   = nodes.map(n => n.outerHTML).join('\n');
+    const firstLine = nodes[0] ? nodes[0].textContent.trim().slice(0, 200) : '(unknown)';
+
+    const { detail2, hasWarning } = buildDetail2(nodes);
+
+    cases.push({ index: idx, firstLine, detail1, detail2, hasWarning });
+  }
+
+  return cases;
+}
+
+/**
+ * Build detail2: full case HTML minus the citation header (and any
+ * immediately adjacent location bracket).
+ *
+ * Removal rules (same as parser/parse.js):
+ *   • If first element  = [Location] bracket → skip it + the citation after it
+ *   • If first element  = citation header     → skip it
+ *     Additionally: if second element = [Location] bracket → skip that too
+ *   • Always skip at least 1 element
+ */
+function buildDetail2(nodes) {
+  if (nodes.length === 0) return { detail2: '', hasWarning: true };
+
+  const firstText  = nodes[0].textContent.trim();
+  const secondText = nodes.length > 1 ? nodes[1].textContent.trim() : '';
+
+  let skipCount = 1;
+  let hasWarning = false;
+
+  if (isLocationBracket(firstText)) {
+    // [Location] before citation — skip both
+    skipCount = nodes.length > 1 ? 2 : 1;
+  } else {
+    // Citation (or unknown) is first; check if second is a location bracket
+    if (isLocationBracket(secondText)) {
+      skipCount = 2;
+    }
+    // Warn if we couldn't identify a citation header on the first line
+    if (!isCitationHeader(firstText) && !isLocationBracket(firstText)) {
+      hasWarning = true;
+    }
+  }
+
+  const detail2 = nodes.slice(skipCount).map(n => n.outerHTML).join('\n');
+  return { detail2, hasWarning };
+}
+
+// ── Rendering ──────────────────────────────────────────────────────────────
+
+/**
+ * Render a page of cards.
+ * @param {number}  page       1-based page number
+ * @param {boolean} scrollTop  whether to scroll to the top of the page
+ */
+function renderPage(page, scrollTop = true) {
+  currentPage = Math.max(1, Math.min(page, totalPages));
+  const start = (currentPage - 1) * PER_PAGE;
+  const slice = allCases.slice(start, start + PER_PAGE);
+
+  cards.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  for (const c of slice) frag.appendChild(buildCard(c));
+  cards.appendChild(frag);
+
+  updatePagination();
+  if (scrollTop) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function buildCard(c) {
+  const state = copiedState[c.index] || { d1: false, d2: false };
+
+  const card = document.createElement('div');
+  card.className = 'case-card' + (state.d1 && state.d2 ? ' both-copied' : '');
+  card.id = `c-${c.index}`;
+
+  // ── Card header ──────────────────────────────────────────────────────────
+  const hdr = el('div', 'card-hdr');
+  hdr.appendChild(el('span', 'case-num', `Case #${c.index}`));
+
+  const fl = el('span', 'first-line', c.firstLine);
+  fl.title = c.firstLine;
+  hdr.appendChild(fl);
+
+  if (c.hasWarning) {
+    const w = el('span', 'warn-icon', '⚠');
+    w.title = 'Citation header not detected — Detail 2 may be identical or near-identical to Detail 1';
+    hdr.appendChild(w);
+  }
+  card.appendChild(hdr);
+
+  // ── Detail sections ──────────────────────────────────────────────────────
+  card.appendChild(buildDetailSection(c, 'd1', 'Detail 1', c.detail1, state.d1));
+  card.appendChild(buildDetailSection(c, 'd2', 'Detail 2', c.detail2, state.d2));
+
+  return card;
+}
+
+function buildDetailSection(c, type, label, html, alreadyCopied) {
+  const sec = el('div', 'detail-sec');
+  const hdr = el('div', 'detail-hdr');
+
+  hdr.appendChild(el('span', 'detail-lbl', label));
+
+  const btn = el('button', 'btn-copy' + (alreadyCopied ? ' copied' : ''),
+                 alreadyCopied ? '✓ Copied' : `📋 Copy ${label}`);
+  btn.addEventListener('click', () => handleCopy(c, type, btn, html));
+  hdr.appendChild(btn);
+
+  sec.appendChild(hdr);
+
+  const box = el('div', 'preview-box');
+  if (html && html.trim()) {
+    box.innerHTML = html;   // render the HTML so user sees formatted content
+  } else {
+    box.innerHTML = '<span class="preview-empty">( empty after header removal )</span>';
+  }
+  sec.appendChild(box);
+
+  return sec;
+}
+
+// ── Copy logic ─────────────────────────────────────────────────────────────
+
+async function handleCopy(c, type, btn, html) {
+  const ok = await writeClipboard(html);
+
+  if (!ok) {
+    const prev = btn.textContent;
+    btn.textContent = '✗ Copy failed';
+    btn.style.cssText = 'background:#fca5a5;color:#7f1d1d';
+    setTimeout(() => { btn.textContent = prev; btn.style.cssText = ''; }, 2000);
+    return;
+  }
+
+  // 1) Flash green "✓ Copied!" for 1.5 s
+  btn.className = 'btn-copy flashing';
+  btn.textContent = '✓ Copied!';
+
+  setTimeout(() => {
+    // 2) Settle to permanent "copied" style
+    btn.className = 'btn-copy copied';
+    btn.textContent = '✓ Copied';
+
+    // Record state
+    if (!copiedState[c.index]) copiedState[c.index] = { d1: false, d2: false };
+    copiedState[c.index][type] = true;
+
+    // Turn card green when BOTH are done
+    const card = document.getElementById(`c-${c.index}`);
+    if (card && copiedState[c.index].d1 && copiedState[c.index].d2) {
+      card.classList.add('both-copied');
+    }
+
+    updateProgress();
+  }, 1500);
+}
+
+/**
+ * Copy HTML to the clipboard as text/html so that pasting into a
+ * contenteditable element (the jHtmlArea iframe) renders formatted
+ * content instead of raw HTML tags.
+ *
+ * Strategy:
+ *  1. navigator.clipboard.write() + ClipboardItem  — modern, reliable in Chrome
+ *  2. execCommand('copy') on a selected rendered div — legacy fallback that
+ *     also copies as text/html (selecting DOM nodes, not a textarea string)
+ */
+async function writeClipboard(html) {
+  // Modern path — requires a user-gesture (button click), which we have.
+  // Works on file:// in Chrome 86+ when the click is the direct trigger.
+  if (navigator.clipboard && window.ClipboardItem) {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html':  new Blob([html],        { type: 'text/html'  }),
+          'text/plain': new Blob([html],        { type: 'text/plain' }),
+        })
+      ]);
+      return true;
+    } catch (_) { /* fall through to legacy */ }
+  }
+
+  // Legacy fallback: render the HTML into a hidden div, select the rendered
+  // nodes, and execCommand('copy') — this preserves the text/html MIME type
+  // so pasting into contenteditable still works correctly.
+  try {
+    const div = document.createElement('div');
+    div.innerHTML = html;
+    div.style.cssText = 'position:fixed;top:-9999px;left:0;opacity:0.01;pointer-events:none';
+    document.body.appendChild(div);
+
+    const sel   = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(div);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    const ok = document.execCommand('copy');
+
+    sel.removeAllRanges();
+    document.body.removeChild(div);
+    return ok;
+  } catch (_) { return false; }
+}
+
+// ── Progress ───────────────────────────────────────────────────────────────
+
+function updateProgress() {
+  let d1 = 0, d2 = 0, both = 0;
+  for (const s of Object.values(copiedState)) {
+    if (s.d1) d1++;
+    if (s.d2) d2++;
+    if (s.d1 && s.d2) both++;
+  }
+  progressText.textContent = `✓ Copied: ${both} cases (Detail 1: ${d1}, Detail 2: ${d2})`;
+}
+
+btnReset.addEventListener('click', () => {
+  copiedState = {};
+  updateProgress();
+  renderPage(currentPage, false);  // re-render current page to clear button states
+});
+
+// ── Pagination ─────────────────────────────────────────────────────────────
+
+function updatePagination() {
+  const lbl = `Page ${currentPage} of ${totalPages}`;
+  pageLabel.textContent  = lbl;
+  pageLabel2.textContent = lbl;
+  btnPrev.disabled  = btnPrev2.disabled  = currentPage <= 1;
+  btnNext.disabled  = btnNext2.disabled  = currentPage >= totalPages;
+}
+
+function goToPage(p) {
+  if (p < 1 || p > totalPages || p === currentPage) return;
+  renderPage(p, true);
+}
+
+btnPrev.addEventListener ('click', () => goToPage(currentPage - 1));
+btnNext.addEventListener ('click', () => goToPage(currentPage + 1));
+btnPrev2.addEventListener('click', () => goToPage(currentPage - 1));
+btnNext2.addEventListener('click', () => goToPage(currentPage + 1));
+
+// ── Jump to case ───────────────────────────────────────────────────────────
+
+btnJump.addEventListener('click', doJump);
+jumpInput.addEventListener('keydown', e => { if (e.key === 'Enter') doJump(); });
+
+function doJump() {
+  const n = parseInt(jumpInput.value, 10);
+  if (!n || n < 1 || n > allCases.length) return;
+
+  const targetPage = Math.ceil(n / PER_PAGE);
+
+  if (targetPage !== currentPage) {
+    // Render new page without scrolling to top — we'll scroll to the card
+    renderPage(targetPage, false);
+  }
+  // Small delay so the DOM is painted before we scroll
+  setTimeout(() => flashCard(n), 80);
+}
+
+function flashCard(n) {
+  const card = document.getElementById(`c-${n}`);
+  if (!card) return;
+  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  // Force animation restart by toggling the class
+  card.classList.remove('highlight');
+  void card.offsetWidth;  // reflow
+  card.classList.add('highlight');
+  setTimeout(() => card.classList.remove('highlight'), 1200);
+}
+
+// ── Keyboard: left/right arrow = prev/next page ────────────────────────────
+
+document.addEventListener('keydown', e => {
+  // Don't intercept when user is typing in an input
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+  if (allCases.length === 0) return;
+  if (e.key === 'ArrowLeft')  { e.preventDefault(); goToPage(currentPage - 1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); goToPage(currentPage + 1); }
+});
+
+// ── Overlay helpers ────────────────────────────────────────────────────────
+
+function showOverlay(msg) { overlayMsg.textContent = msg; overlay.classList.remove('hidden'); }
+function setOverlay(msg)  { overlayMsg.textContent = msg; }
+function hideOverlay()    { overlay.classList.add('hidden'); }
+
+// ── Message helpers ────────────────────────────────────────────────────────
+
+function showMsg(type, text) {
+  const d = document.createElement('div');
+  d.className = `alert alert-${type}`;
+  d.textContent = text;
+  msgArea.appendChild(d);
+}
+function clearMsgs() { msgArea.innerHTML = ''; }
+
+// ── DOM helper ─────────────────────────────────────────────────────────────
+
+/** Create an element with className and optional text content. */
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls)  e.className   = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// ── Async utility ──────────────────────────────────────────────────────────
+
+/** Yield to the browser event loop (lets the overlay paint before heavy work). */
+function tick() { return new Promise(r => setTimeout(r, 0)); }
+
+</script>
+</body>
+</html>
